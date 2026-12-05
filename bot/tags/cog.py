@@ -5,6 +5,7 @@ All commands live under the `t!tag` group (alias: `t!tags`).
 Direct invocation: `t!tag <name> [args...]`
 """
 
+import asyncio
 import io
 import logging
 import math
@@ -34,6 +35,64 @@ _RESERVED = frozenset({
 })
 
 storage = TagStorage()
+
+_SEQUENTIAL_ENGINE_NAMES = frozenset({"set", "foreach", "tag", "tagscript"})
+
+
+async def _execute_engine_blocks(
+    engine_blocks: list[dict],
+    ctx,
+    tag_ctx: dict,
+    *,
+    report_unknown: bool = True,
+) -> tuple[list, list, list, list]:
+    """Run independent tag engines concurrently and preserve engine ordering."""
+    files: list = []
+    embeds: list = []
+    extra_texts: list = []
+    errors: list = []
+    pending: list[tuple[dict, object]] = []
+
+    async def collect(results: list, blocks: list[tuple[dict, object]]) -> None:
+        for (block, _engine), result in zip(blocks, results):
+            if result.error:
+                errors.append(result.error)
+            else:
+                files.extend(result.files)
+                if result.text:
+                    extra_texts.append(result.text)
+                if result.embed is not None:
+                    embeds.append(result.embed)
+
+    async def flush_pending() -> None:
+        nonlocal pending
+        if not pending:
+            return
+        blocks = pending
+        pending = []
+        results = await asyncio.gather(
+            *(engine.execute(block["content"], ctx, tag_ctx)
+              for block, engine in blocks)
+        )
+        await collect(results, blocks)
+
+    for block in engine_blocks:
+        engine = engines.get(block["engine"])
+        if engine is None:
+            await flush_pending()
+            if report_unknown:
+                errors.append(f"Unknown engine: {block['engine']}")
+            continue
+
+        if block["engine"] in _SEQUENTIAL_ENGINE_NAMES:
+            await flush_pending()
+            result = await engine.execute(block["content"], ctx, tag_ctx)
+            await collect([result], [(block, engine)])
+        else:
+            pending.append((block, engine))
+
+    await flush_pending()
+    return files, embeds, extra_texts, errors
 
 
 def _detect_type(content: str) -> tuple[str, list[str]]:
@@ -116,25 +175,11 @@ class TagCog(commands.Cog, name="Tags"):
         tag_ctx["tag_owner_id"] = tag["owner_id"]
         text, engine_blocks = parse(tag["content"], tag_ctx)
 
-        files: list[discord.File] = []
-        embeds: list[discord.Embed] = []
-        errors: list[str] = []
-        extra_texts: list[str] = []
-
-        for block in engine_blocks:
-            engine = engines.get(block["engine"])
-            if engine is None:
-                errors.append(f"Unknown engine: `{block['engine']}`")
-                continue
-            result = await engine.execute(block["content"], ctx, tag_ctx)
-            if result.error:
-                errors.append(result.error)
-            else:
-                files.extend(result.files)
-                if result.text:
-                    extra_texts.append(result.text)
-                if result.embed is not None:
-                    embeds.append(result.embed)
+        files, embeds, extra_texts, errors = await _execute_engine_blocks(
+            engine_blocks,
+            ctx,
+            tag_ctx,
+        )
 
         parts = [text] + extra_texts
         final = "\n".join(p for p in parts if p).strip()
@@ -357,24 +402,12 @@ class TagCog(commands.Cog, name="Tags"):
         tag_ctx["tag_owner_id"] = chosen["owner_id"]
         text, engine_blocks = parse(chosen["content"], tag_ctx)
 
-        files: list[discord.File] = []
-        embeds: list[discord.Embed] = []
-        extra_texts: list[str] = []
-        errors: list[str] = []
-
-        for block in engine_blocks:
-            engine = engines.get(block["engine"])
-            if engine is None:
-                continue
-            result = await engine.execute(block["content"], ctx, tag_ctx)
-            if result.error:
-                errors.append(result.error)
-            else:
-                files.extend(result.files)
-                if result.text:
-                    extra_texts.append(result.text)
-                if result.embed is not None:
-                    embeds.append(result.embed)
+        files, embeds, extra_texts, errors = await _execute_engine_blocks(
+            engine_blocks,
+            ctx,
+            tag_ctx,
+            report_unknown=False,
+        )
 
         parts = [f"🎲 Running tag `{name}`", text] + extra_texts
         final = "\n".join(p for p in parts if p).strip()

@@ -1,8 +1,11 @@
 import sys
+import asyncio
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import bot.tags.cog as tag_cog
 from bot.tags.engines.bash_engine import BashEngine
 from bot.tags.parser import parse
 
@@ -64,6 +67,47 @@ class ShellTagExecutionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(result.error)
         self.assertIn("/ffmpeg", result.text)
+
+
+class ParallelTagExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_independent_engines_execute_concurrently(self):
+        class SlowEngine:
+            async def execute(self, content, ctx, tag_ctx):
+                await asyncio.sleep(0.05)
+                return SimpleNamespace(
+                    error=None,
+                    files=[],
+                    text=content,
+                    embed=None,
+                )
+
+        fake_engines = {
+            "bash": SlowEngine(),
+            "ffmpeg": SlowEngine(),
+        }
+        old_engines = tag_cog.engines
+        tag_cog.engines = SimpleNamespace(
+            get=lambda name: fake_engines.get(name)
+        )
+        try:
+            started = time.monotonic()
+            files, embeds, texts, errors = await tag_cog._execute_engine_blocks(
+                [
+                    {"engine": "bash", "content": "one"},
+                    {"engine": "ffmpeg", "content": "two"},
+                ],
+                SimpleNamespace(),
+                {},
+            )
+            elapsed = time.monotonic() - started
+        finally:
+            tag_cog.engines = old_engines
+
+        self.assertEqual(files, [])
+        self.assertEqual(embeds, [])
+        self.assertEqual(texts, ["one", "two"])
+        self.assertEqual(errors, [])
+        self.assertLess(elapsed, 0.09)
 
 
 if __name__ == "__main__":
