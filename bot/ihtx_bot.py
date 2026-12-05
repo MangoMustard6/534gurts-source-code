@@ -8982,10 +8982,10 @@ def _run_preview1280(
         t3 = f"{start + duration:.4f}"
 
         clut_specs = [
-            ("hslhue_54.ppm", "100,100,%[fx:0.150*200+100]"),
-            ("hslhue_180.ppm", "100,100,%[fx:0.5*200+100]"),
-            ("hslhue_21_6.ppm", "100,100,%[fx:0.060*200+100]"),
-            ("hslhue_108_30.ppm", "100,130,%[fx:0.3*200+100]"),
+            ("hslhue_54.ppm", "100,100,130"),
+            ("hslhue_180.ppm", "100,100,200"),
+            ("hslhue_21_6.ppm", "100,100,112"),
+            ("hslhue_108_30.ppm", "100,130,160"),
         ]
         for filename, modulate in clut_specs:
             ok, err = _step(
@@ -9886,11 +9886,11 @@ def _run_preview1280what(
         t28_end = f"{start + t28_value:.4f}"
 
         clut_specs = [
-            ("hslhue_54.ppm", "100,100,%[fx:54/1.8+100]"),
-            ("hslhue_-54.ppm", "100,100,%[fx:-54/1.8+100]"),
-            ("hslhue_180.ppm", "100,100,%[fx:180/1.8+100]"),
-            ("hslhue_21_6.ppm", "100,100,%[fx:21.6/1.8+100]"),
-            ("hslhue_108_30.ppm", "100,130,%[fx:108/1.8+100]"),
+            ("hslhue_54.ppm", "100,100,130"),
+            ("hslhue_-54.ppm", "100,100,70"),
+            ("hslhue_180.ppm", "100,100,200"),
+            ("hslhue_21_6.ppm", "100,100,112"),
+            ("hslhue_108_30.ppm", "100,130,160"),
         ]
         for filename, modulate in clut_specs:
             ok, err = _step(

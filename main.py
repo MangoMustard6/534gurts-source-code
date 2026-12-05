@@ -10,6 +10,10 @@ import os
 import sys
 import time
 import subprocess
+from dotenv import load_dotenv
+
+
+load_dotenv()
 
 
 def main():
